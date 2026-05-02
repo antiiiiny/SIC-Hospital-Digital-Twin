@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ICU 3D Twin</title>
+  <style>
+    :root {
+      --bg: #0c1321;
+      --panel: #1a2539;
+      --ink: #e6f0ff;
+      --muted: #99abc8;
+      --line: #2e4361;
+      --alert: #ff5f5f;
+      --ok: #36d287;
+      --warn: #ffbf47;
+    }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% -10%, #1d2d48, var(--bg));
+      color: var(--ink);
+      overflow: hidden;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      height: 100vh;
+    }
+    #scene {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .side {
+      border-left: 1px solid var(--line);
+      background: linear-gradient(160deg, #131d31, #10192b);
+      padding: 14px;
+      overflow-y: auto;
+    }
+    .title {
+      font-size: 22px;
+      margin: 0 0 4px;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 13px;
+      margin: 0 0 12px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .scene-banner {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 5;
+      max-width: 520px;
+      background: rgba(10, 16, 28, 0.88);
+      border: 1px solid rgba(46, 67, 97, 0.95);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--ink);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+    .scene-banner.hidden {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+    .scene-banner .titleline {
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+    .scene-banner .detail {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+    }
+    .value {
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .legend {
+      display: grid;
+      gap: 6px;
+      font-size: 13px;
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+    .ok { background: var(--ok); }
+    .warn { background: var(--warn); }
+    .alert { background: var(--alert); }
+    .alerts {
+      max-height: 180px;
+      overflow-y: auto;
+      font-size: 13px;
+      display: grid;
+      gap: 8px;
+    }
+    .alert-item {
+      border: 1px solid #6d2b2b;
+      background: #2a1717;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 11px;
+      background: #163350;
+      color: #a9cbf2;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div id="feedBanner" class="scene-banner hidden" aria-live="polite">
+      <div class="titleline">Feed connected</div>
+      <div class="detail">Awaiting first replay frame.</div>
+    </div>
+    <canvas id="scene"></canvas>
+    <aside class="side">
+      <h1 class="title">ICU Floor Twin</h1>
+      <p class="muted">WebGL view with live occupancy, nurse movement, and IoT alerts.</p>
+
+      <div class="card">
+        <div class="label">Replay Time</div>
+        <div class="value" id="timeValue">-</div>
+      </div>
+
+      <div class="card">
+        <div class="label">ICU Capacity</div>
+        <div class="value" id="capValue">-</div>
+        <div class="label" style="margin-top:8px;">Overflow Queue</div>
+        <div class="value" id="overflowValue">-</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Feed Status</div>
+        <div class="value" id="feedStatusValue">Connecting</div>
+        <div class="muted" id="feedStatusDetail">Waiting for /three/icu-feed.</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Bed Legend</div>
+        <div class="legend">
+          <div><span class="dot ok"></span>Empty</div>
+          <div><span class="dot warn"></span>Occupied Stable</div>
+          <div><span class="dot alert"></span>Occupied Critical</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Selected Bed</div>
+        <div id="bedDetail" class="muted">Click a bed in 3D to view patient details.</div>
+      </div>
+
+      <div class="card">
+        <div class="label">IoT Alerts</div>
+        <div id="alerts" class="alerts"><div class="muted">No active alerts.</div></div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.166.1/build/three.module.js"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'https://unpkg.com/three@0.166.1/examples/jsm/controls/OrbitControls.js';
+
+    const REPLAY_CURSOR_KEY = 'hospital_twin.replay_cursor';
+
+    const state = {
+      start: null,
+      end: null,
+      current: null,
+      speedMinutes: 20,
+      beds: new Map(),
+      nurse: null,
+      nurseTarget: null,
+      hovered: null,
+      selectedBedId: null,
+      feedReady: false,
+      feedErrorCount: 0,
+    };
+
+    const canvas = document.getElementById('scene');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0c1321);
+
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    camera.position.set(0, 14, 16);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+    controls.enableDamping = true;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.9);
+    scene.add(ambient);
+    const spot = new THREE.DirectionalLight(0xffffff, 1.0);
+    spot.position.set(10, 16, 10);
+    spot.castShadow = false;
+    scene.add(spot);
+
+    // Debug helpers (toggleable while developing)
+    const axes = new THREE.AxesHelper(5);
+    axes.visible = true;
+    scene.add(axes);
+    const grid = new THREE.GridHelper(24, 24, 0x2e4361, 0x162533);
+    grid.position.y = 0.01;
+    grid.visible = true;
+    scene.add(grid);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 16),
+      new THREE.MeshStandardMaterial({ color: 0x1b263a, roughness: 0.85 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    // Hallway strip
+    const hall = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 2.4),
+      new THREE.MeshStandardMaterial({ color: 0x273a55, roughness: 0.95 })
+    );
+    hall.rotation.x = -Math.PI / 2;
+    hall.position.z = 6.8;
+    hall.position.y = 0.01;
+    scene.add(hall);
+
+    // Nursing station block
+    const station = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 1.1, 1.2),
+      new THREE.MeshStandardMaterial({ color: 0x35527a })
+    );
+    station.position.set(0, 0.55, 6.8);
+    scene.add(station);
+
+    // Nurse icon
+    const nurseMat = new THREE.MeshStandardMaterial({ color: 0x80b8ff });
+    const nurse = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 16), nurseMat);
+    nurse.position.set(0, 0.5, 6.8);
+    scene.add(nurse);
+    state.nurse = nurse;
+    state.nurseTarget = new THREE.Vector3().copy(nurse.position);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    function setSize() {
+      const width = canvas.clientWidth || window.innerWidth - 340; // fallback
+      const height = canvas.clientHeight || window.innerHeight;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      // ensure renderer style is updated so CSS size and drawing buffer match
+      renderer.setSize(width, height, true);
+      console.log('renderer size', width, height, 'devicePixelRatio', renderer.getPixelRatio());
+    }
+
+    function colorForStatus(status) {
+      if (status === 'occupied_critical') return 0xff5f5f;
+      if (status === 'occupied_stable') return 0xffbf47;
+      return 0x36d287;
+    }
+
+    function ensureBedMeshes(bedRows) {
+      for (const bed of bedRows) {
+        if (!state.beds.has(bed.bed_id)) {
+          const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.6, 0.9, 1.1),
+            new THREE.MeshStandardMaterial({ color: colorForStatus(bed.status), emissive: 0x000000, emissiveIntensity: 0.0 })
+          );
+          mesh.position.set(bed.x, bed.y, bed.z);
+          mesh.userData = { bedId: bed.bed_id, payload: bed };
+          scene.add(mesh);
+          state.beds.set(bed.bed_id, mesh);
+        }
+      }
+    }
+
+    function highlightBed(bedId) {
+      if (state.selectedBedId === bedId) return;
+      // clear previous
+      if (state.selectedBedId && state.beds.has(state.selectedBedId)) {
+        const prev = state.beds.get(state.selectedBedId);
+        prev.material.emissive.setHex(0x000000);
+        prev.material.emissiveIntensity = 0.0;
+        prev.scale.set(1,1,1);
+      }
+      state.selectedBedId = bedId;
+      if (!bedId) return;
+      const mesh = state.beds.get(bedId);
+      if (mesh) {
+        mesh.material.emissive.setHex(0x223344);
+        mesh.material.emissiveIntensity = 0.9;
+        mesh.scale.set(1.04,1.04,1.04);
+      }
+    }
+
+    // quick sanity object so we can confirm rendering even before feed arrives
+    if (!scene.getObjectByName('debug-box')) {
+      const dbg = new THREE.Mesh(
+        new THREE.BoxGeometry(1, 1, 1),
+        new THREE.MeshStandardMaterial({ color: 0xffcc00 })
+      );
+      dbg.position.set(-6, 0.5, -4);
+      dbg.name = 'debug-box';
+      scene.add(dbg);
+    }
+
+    function renderBeds(bedRows) {
+      ensureBedMeshes(bedRows);
+      for (const bed of bedRows) {
+        const mesh = state.beds.get(bed.bed_id);
+        mesh.material.color.setHex(colorForStatus(bed.status));
+        mesh.position.set(bed.x, bed.y, bed.z);
+        mesh.userData.payload = bed;
+      }
+      // debug: log how many bed meshes we have
+      console.log('renderBeds: count=', state.beds.size);
+    }
+
+    function showBedDetail(bed) {
+      const detail = document.getElementById('bedDetail');
+      if (!bed || !bed.patient_id) {
+        detail.innerHTML = 'Bed: <strong>' + bed.bed_id + '</strong><br>Status: Empty';
+        return;
+      }
+      detail.innerHTML =
+        'Bed: <strong>' + bed.bed_id + '</strong><br>' +
+        'Patient: <strong>' + bed.patient_id + '</strong><br>' +
+        'Diagnosis: ' + bed.diagnosis + '<br>' +
+        'Admission: ' + new Date(bed.admission_time).toLocaleString() + '<br>' +
+        'Discharge probability (48h): <span class="pill">' + Math.round((bed.discharge_probability_48h || 0) * 100) + '%</span>';
+    }
+
+    function updateAlerts(alertRows) {
+      const wrap = document.getElementById('alerts');
+      if (!alertRows || alertRows.length === 0) {
+        wrap.innerHTML = '<div class="muted">No active alerts.</div>';
+        return;
+      }
+      wrap.innerHTML = alertRows.slice(-6).reverse().map((row) =>
+        '<div class="alert-item">' +
+        '<div><strong>' + row.asset_id + '</strong> <span class="pill">' + row.severity + '</span></div>' +
+        '<div>' + row.message + '</div>' +
+        '<div class="muted">CO2: ' + row.co2_ppm + ' ppm</div>' +
+        '</div>'
+      ).join('');
+    }
+
+    function setFeedBanner(title, detail, kind = 'info') {
+      const banner = document.getElementById('feedBanner');
+      const statusValue = document.getElementById('feedStatusValue');
+      const statusDetail = document.getElementById('feedStatusDetail');
+      banner.querySelector('.titleline').textContent = title;
+      banner.querySelector('.detail').textContent = detail;
+      banner.classList.remove('hidden');
+      banner.style.borderColor = kind === 'error' ? 'rgba(255, 95, 95, 0.85)' : kind === 'warn' ? 'rgba(255, 191, 71, 0.85)' : 'rgba(54, 210, 135, 0.75)';
+      banner.style.background = kind === 'error' ? 'rgba(42, 23, 23, 0.92)' : kind === 'warn' ? 'rgba(42, 34, 18, 0.92)' : 'rgba(10, 16, 28, 0.88)';
+      statusValue.textContent = title;
+      statusDetail.textContent = detail;
+      statusValue.style.color = kind === 'error' ? 'var(--alert)' : kind === 'warn' ? 'var(--warn)' : 'var(--ok)';
+    }
+
+    function hideFeedBanner() {
+      const banner = document.getElementById('feedBanner');
+      banner.classList.add('hidden');
+    }
+
+    function readSharedReplayCursor() {
+      try {
+        const raw = localStorage.getItem(REPLAY_CURSOR_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.current ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function writeSharedReplayCursor() {
+      if (!state.current) return;
+      try {
+        localStorage.setItem(REPLAY_CURSOR_KEY, JSON.stringify({
+          current: state.current.toISOString(),
+          updatedAt: new Date().toISOString(),
+        }));
+      } catch (error) {
+        console.warn('Unable to persist shared replay cursor', error);
+      }
+    }
+
+    function onClick(event) {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects([...state.beds.values()]);
+      if (hits.length > 0) {
+        const payload = hits[0].object.userData.payload;
+        showBedDetail(payload);
+        highlightBed(payload.bed_id);
+      }
+    }
+
+    function onPointerMove(event) {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects([...state.beds.values()]);
+      if (hits.length > 0) {
+        canvas.style.cursor = 'pointer';
+        const mesh = hits[0].object;
+        if (state.hovered !== mesh) {
+          if (state.hovered) {
+            state.hovered.material.emissive.setHex(0x000000);
+            state.hovered.material.emissiveIntensity = 0.0;
+            state.hovered.scale.set(1,1,1);
+          }
+          state.hovered = mesh;
+          mesh.material.emissive.setHex(0x112233);
+          mesh.material.emissiveIntensity = 0.6;
+          mesh.scale.set(1.02,1.02,1.02);
+        }
+      } else {
+        canvas.style.cursor = 'default';
+        if (state.hovered) {
+          // keep selected highlighted; otherwise reset
+          if (!state.selectedBedId || state.hovered.userData.bedId !== state.selectedBedId) {
+            state.hovered.material.emissive.setHex(0x000000);
+            state.hovered.material.emissiveIntensity = 0.0;
+            state.hovered.scale.set(1,1,1);
+          }
+          state.hovered = null;
+        }
+      }
+    }
+
+    async function fetchJSON(path) {
+      try {
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(path + ' failed ' + res.status);
+        return res.json();
+      } catch (err) {
+        console.error('fetchJSON error', err);
+        throw err;
+      }
+    }
+
+    async function bootRange() {
+      const range = await fetchJSON('/replay/time-range');
+      state.start = new Date(range.start);
+      state.end = new Date(range.end);
+      state.current = new Date(state.start);
+      const shared = readSharedReplayCursor();
+      if (shared?.current) {
+        const sharedTime = new Date(shared.current);
+        if (!Number.isNaN(sharedTime.getTime()) && sharedTime >= state.start && sharedTime <= state.end) {
+          state.current = sharedTime;
+        }
+      }
+    }
+
+    async function tickFeed() {
+      if (!state.current) return;
+      const shared = readSharedReplayCursor();
+      const shouldSelfAdvance = !(shared?.current);
+      if (shared?.current) {
+        const sharedTime = new Date(shared.current);
+        if (!Number.isNaN(sharedTime.getTime()) && sharedTime.getTime() !== state.current.getTime()) {
+          state.current = sharedTime;
+        }
+      }
+      const at = encodeURIComponent(state.current.toISOString());
+      try {
+        const feed = await fetchJSON('/three/icu-feed?hospital_id=H1&at_time=' + at);
+        if (!feed) throw new Error('empty feed');
+        renderBeds(feed.beds || []);
+        if (feed.nurse && feed.nurse_calls && feed.nurse_calls.length > 0) {
+          // smooth movement: set target and animate lerp in the render loop
+          state.nurseTarget.set(feed.nurse.x, feed.nurse.y, feed.nurse.z);
+        } else {
+          state.nurseTarget.copy(station.position);
+        }
+        document.getElementById('timeValue').textContent = new Date(feed.timestamp).toLocaleString();
+        document.getElementById('capValue').textContent = String(feed.icu_capacity);
+        document.getElementById('overflowValue').textContent = String(feed.overflow_queue || 0);
+        updateAlerts(feed.iot?.alerts || []);
+        setFeedBanner('Feed connected', 'Updated ' + new Date(feed.timestamp).toLocaleTimeString() + ' with ' + (feed.beds?.length || 0) + ' beds.', 'info');
+        hideFeedBanner();
+        state.feedReady = true;
+        state.feedErrorCount = 0;
+        if (shouldSelfAdvance) {
+          writeSharedReplayCursor();
+        }
+      } catch (err) {
+        console.error('tickFeed error', err);
+        state.feedErrorCount += 1;
+        const detail = 'Retrying /three/icu-feed at ' + state.current.toLocaleString() + ' (' + state.feedErrorCount + ' consecutive failure' + (state.feedErrorCount === 1 ? '' : 's') + ').';
+        setFeedBanner('Feed error', detail, 'error');
+        const wrap = document.getElementById('alerts');
+        wrap.innerHTML = '<div class="alert-item"><div><strong>Feed unavailable</strong></div><div>' + (err.message || err) + '</div><div class="muted">The replay cursor will retry the same timestamp.</div></div>' + (state.feedReady ? wrap.innerHTML : '');
+        return;
+      }
+      if (shouldSelfAdvance) {
+        state.current = new Date(state.current.getTime() + state.speedMinutes * 60 * 1000);
+        if (state.current > state.end) {
+          state.current = new Date(state.start);
+        }
+        writeSharedReplayCursor();
+      }
+    }
+
+    function animate() {
+      controls.update();
+      // smooth nurse motion
+      if (state.nurse && state.nurseTarget) {
+        state.nurse.position.lerp(state.nurseTarget, 0.12);
+      }
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('resize', setSize);
+    canvas.addEventListener('click', onClick);
+    canvas.addEventListener('pointermove', onPointerMove);
+
+    setSize();
+    animate();
+    bootRange().then(() => {
+      setFeedBanner('Feed connecting', 'Loading the first replay frame.', 'warn');
+      tickFeed().catch(console.error);
+      setInterval(() => tickFeed().catch(console.error), 1700);
+    }).catch(console.error);
+  </script>
+</body>
+</html>

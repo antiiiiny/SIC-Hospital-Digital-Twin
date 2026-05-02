@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hospital Twin Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0f1724;
+      --panel: #1a2535;
+      --panel-soft: #202f45;
+      --ink: #e8f0ff;
+      --muted: #9eb4cf;
+      --accent: #23b26d;
+      --warn: #ffb547;
+      --danger: #ff5f5f;
+      --line: #324760;
+      --teal: #00d5ff;
+      --mint: #27f5b7;
+      --violet: #c88bff;
+    }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+      background: radial-gradient(circle at 20% -10%, #21324d, var(--bg));
+      color: var(--ink);
+    }
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 42px;
+      letter-spacing: 0.02em;
+    }
+    .sub {
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(120deg, #18263a, #142033);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    button, select {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: var(--ink);
+      background: #122036;
+      font-weight: 600;
+    }
+    button {
+      background: var(--accent);
+      color: #072113;
+      border: none;
+      cursor: pointer;
+    }
+    input[type="range"] {
+      width: 340px;
+      accent-color: var(--violet);
+    }
+    .status {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 7px;
+    }
+    .value {
+      font-size: 28px;
+      font-weight: 700;
+    }
+    .warn { color: var(--warn); }
+    .danger { color: var(--danger); }
+    .tables {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      border-bottom: 1px solid #2d3f57;
+      text-align: left;
+      padding: 7px 6px;
+    }
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .charts {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 12px;
+    }
+    canvas {
+      width: 100% !important;
+      height: 220px !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Hospital Chain Digital Twin</h1>
+    <div class="sub">Replay dashboard for occupancy, wait-time, and 6-hour surge predictions per hospital</div>
+
+    <div class="controls">
+      <button id="playBtn">Pause</button>
+      <label for="speed">Speed</label>
+      <select id="speed">
+        <option value="1">1x</option>
+        <option value="2" selected>2x</option>
+        <option value="4">4x</option>
+      </select>
+      <label for="timeSlider">Replay Time</label>
+      <input id="timeSlider" type="range" min="0" max="100" value="0">
+      <strong id="timeLabel">loading...</strong>
+      <span class="status" id="statusText">booting...</span>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">Current Occupancy</div>
+        <div class="value" id="occCount">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Beds Available</div>
+        <div class="value" id="bedsAvailable">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Waiting >4h</div>
+        <div class="value warn" id="waitOver4h">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Discharge Forecast (2h)</div>
+        <div class="value" id="discharge2h">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Surge Alerts Active</div>
+        <div class="value danger" id="surgeAlerts">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Model Threshold</div>
+        <div class="value" id="surgeThreshold">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Overflow Queue (No Bed)</div>
+        <div class="value warn" id="overflowQueue">-</div>
+      </div>
+    </div>
+
+    <div class="tables">
+      <div class="card">
+        <div class="label">Beds Available by Type (3 Hospitals)</div>
+        <table>
+          <thead>
+            <tr><th>Hospital</th><th>Unit</th><th>Occupied</th><th>Available</th><th>Overflow</th><th>Occ %</th></tr>
+          </thead>
+          <tbody id="bedsBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="label">Surge Summary by Hospital</div>
+        <table>
+          <thead>
+            <tr><th>Hospital</th><th>Surge Prob</th><th>Predicted</th><th>Actual ICU Occ (t+6h)</th><th>Lead Hit</th><th>Precision</th><th>Risk</th></tr>
+          </thead>
+          <tbody id="surgeSummaryBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="label">Patients Waiting Over 4 Hours</div>
+        <table>
+          <thead>
+            <tr><th>Patient</th><th>Hospital</th><th>Unit</th><th>ED Arrival</th></tr>
+          </thead>
+          <tbody id="waitBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="card">
+        <div class="label">6-Hour Surge Prediction Probability by Hospital</div>
+        <div class="sub">Blue: surge probability at time t. Green dashed: true ICU occupancy at t+6h. Yellow threshold with 2-point persistence drives alerts.</div>
+        <canvas id="surgeAllChart"></canvas>
+      </div>
+      <div class="chart-grid">
+        <div class="card"><div class="label">Hospital H1</div><canvas id="chartH1"></canvas></div>
+        <div class="card"><div class="label">Hospital H2</div><canvas id="chartH2"></canvas></div>
+        <div class="card"><div class="label">Hospital H3</div><canvas id="chartH3"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const REPLAY_CURSOR_KEY = "hospital_twin.replay_cursor";
+    const state = {
+      start: null,
+      end: null,
+      current: null,
+      playing: true,
+      speed: 2,
+      tickMinutes: 30,
+      inFlight: false,
+      surgeThreshold: 0.5,
+      surgeRecords: [],
+      charts: {},
+    };
+
+    const playBtn = document.getElementById("playBtn");
+    const speedInput = document.getElementById("speed");
+    const slider = document.getElementById("timeSlider");
+    const timeLabel = document.getElementById("timeLabel");
+    const statusText = document.getElementById("statusText");
+
+    function parseServerDate(value) {
+      if (!value) return null;
+      const normalized = value.endsWith("Z") ? value : value + "Z";
+      const cappedMicros = normalized.replace(/\.(\d{3})\d+Z$/, ".$1Z");
+      const date = new Date(cappedMicros);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+
+    function fmtDate(value) {
+      return new Date(value).toLocaleString();
+    }
+
+    function toPercent(value) {
+      return (value * 100).toFixed(1) + "%";
+    }
+
+    function readSharedReplayCursor() {
+      try {
+        const raw = localStorage.getItem(REPLAY_CURSOR_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.current ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function writeSharedReplayCursor() {
+      if (!state.current) return;
+      try {
+        localStorage.setItem(REPLAY_CURSOR_KEY, JSON.stringify({
+          current: state.current.toISOString(),
+          updatedAt: new Date().toISOString(),
+        }));
+      } catch (error) {
+        console.warn("Unable to persist shared replay cursor", error);
+      }
+    }
+
+    async function fetchJSON(path, options = undefined) {
+      const res = await fetch(path, options);
+      if (!res.ok) {
+        throw new Error(path + " failed with " + res.status);
+      }
+      return res.json();
+    }
+
+    function setTimeLabel() {
+      timeLabel.textContent = state.current ? fmtDate(state.current) : "loading...";
+    }
+
+    function currentProgress() {
+      const total = state.end - state.start;
+      const done = state.current - state.start;
+      return total > 0 ? Math.round((done / total) * 100) : 0;
+    }
+
+    function progressToTime(progress) {
+      const ratio = progress / 100;
+      return new Date(state.start.getTime() + ratio * (state.end - state.start));
+    }
+
+    function hospitalColor(hospitalId) {
+      if (hospitalId === "H1") return "#00d5ff";
+      if (hospitalId === "H2") return "#27f5b7";
+      return "#c88bff";
+    }
+
+    function buildChart(canvasId, labels, probValues, occFutureValues, hospitalId) {
+      const ctx = document.getElementById(canvasId);
+      if (!ctx) {
+        return;
+      }
+      if (state.charts[canvasId]) {
+        state.charts[canvasId].destroy();
+      }
+      state.charts[canvasId] = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Surge Probability at t",
+              data: probValues,
+              borderColor: hospitalColor(hospitalId),
+              backgroundColor: "transparent",
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.15,
+            },
+            {
+              label: "ICU Occupancy at t+6h",
+              data: occFutureValues,
+              borderColor: "#65ff9a",
+              borderDash: [6, 4],
+              backgroundColor: "transparent",
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.15,
+            },
+            {
+              label: "Alert Threshold",
+              data: labels.map(() => state.surgeThreshold),
+              borderColor: "#ffb547",
+              borderDash: [4, 4],
+              borderWidth: 1,
+              pointRadius: 0,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: {
+              ticks: {
+                color: "#9eb4cf",
+                maxTicksLimit: 8,
+              },
+              grid: { color: "#2b3f58" },
+            },
+            y: {
+              min: 0,
+              max: 1,
+              ticks: { color: "#9eb4cf" },
+              grid: { color: "#2b3f58" },
+            },
+          },
+          plugins: {
+            legend: {
+              labels: { color: "#c9ddf5", boxWidth: 16 },
+            },
+          },
+        },
+      });
+    }
+
+    function updateSurgeCharts() {
+      const byHospital = { H1: [], H2: [], H3: [] };
+      for (const row of state.surgeRecords) {
+        if (byHospital[row.hospital_id]) {
+          byHospital[row.hospital_id].push(row);
+        }
+      }
+      for (const hospitalId of Object.keys(byHospital)) {
+        byHospital[hospitalId].sort((a, b) => new Date(a.sample_time) - new Date(b.sample_time));
+      }
+
+      const downsample = (rows, cap = 120) => {
+        if (rows.length <= cap) return rows;
+        const step = Math.ceil(rows.length / cap);
+        return rows.filter((_, idx) => idx % step === 0);
+      };
+
+      const buildSeries = (rows) => {
+        const slim = downsample(rows);
+        return {
+          labels: slim.map((r) => new Date(r.sample_time).toLocaleDateString()),
+          prob: slim.map((r) => Number(r.surge_probability)),
+          occ: slim.map((r) => Number(r.future_occupancy_pct)),
+        };
+      };
+
+      const seriesH1 = buildSeries(byHospital.H1);
+      const seriesH2 = buildSeries(byHospital.H2);
+      const seriesH3 = buildSeries(byHospital.H3);
+
+      buildChart("chartH1", seriesH1.labels, seriesH1.prob, seriesH1.occ, "H1");
+      buildChart("chartH2", seriesH2.labels, seriesH2.prob, seriesH2.occ, "H2");
+      buildChart("chartH3", seriesH3.labels, seriesH3.prob, seriesH3.occ, "H3");
+
+      const merged = downsample([...byHospital.H1, ...byHospital.H2, ...byHospital.H3].sort((a, b) => new Date(a.sample_time) - new Date(b.sample_time)), 150);
+      buildChart(
+        "surgeAllChart",
+        merged.map((r) => new Date(r.sample_time).toLocaleDateString()),
+        merged.map((r) => Number(r.surge_probability)),
+        merged.map((r) => Number(r.future_occupancy_pct)),
+        "H1"
+      );
+    }
+
+    async function loadSurgeData() {
+      const [summary, timeseries] = await Promise.all([
+        fetchJSON("/surge/summary"),
+        fetchJSON("/surge/timeseries"),
+      ]);
+
+      state.surgeThreshold = Number(summary.threshold || 0.5);
+      document.getElementById("surgeThreshold").textContent = state.surgeThreshold.toFixed(2);
+      document.getElementById("surgeAlerts").textContent = String(summary.alerting_hospitals || 0);
+
+      const body = document.getElementById("surgeSummaryBody");
+      body.innerHTML = (summary.hospitals || []).map((row) => `
+        <tr>
+          <td>${row.hospital_id}</td>
+          <td>${toPercent(Number(row.surge_probability))}</td>
+          <td>${row.surge_prediction ? "Yes" : "No"}</td>
+          <td>${toPercent(Number(row.future_occupancy_pct))}</td>
+          <td>${toPercent(Number(row.performance?.lead_hit_rate || 0))}</td>
+          <td>${toPercent(Number(row.performance?.precision || 0))}</td>
+          <td>${row.risk_level}</td>
+        </tr>`).join("");
+
+      state.surgeRecords = timeseries.records || [];
+      updateSurgeCharts();
+    }
+
+    async function loadAtCurrentTime() {
+      if (state.inFlight || !state.current) {
+        return;
+      }
+      state.inFlight = true;
+      const at = encodeURIComponent(state.current.toISOString());
+      try {
+        const data = await fetchJSON(`/replay/summary?at_time=${at}`);
+        const occ = data.occupancy || [];
+        const waiting = data.waiting_over_4h || [];
+        const discharges = data.discharge_forecast || [];
+
+        const occupied = occ.reduce((sum, row) => sum + row.occupied, 0);
+        const capacity = occ.reduce((sum, row) => sum + row.capacity, 0);
+        const available = Math.max(0, capacity - occupied);
+        const overflow = occ.reduce((sum, row) => sum + (row.overflow || 0), 0);
+
+        document.getElementById("occCount").textContent = `${occupied} / ${capacity}`;
+        document.getElementById("bedsAvailable").textContent = String(available);
+        document.getElementById("waitOver4h").textContent = String(waiting.length);
+        document.getElementById("discharge2h").textContent = String(discharges.length);
+        document.getElementById("overflowQueue").textContent = String(overflow);
+
+        const bedsBody = document.getElementById("bedsBody");
+        bedsBody.innerHTML = occ.map((row) => {
+          const availableBeds = row.capacity - row.occupied;
+          return `<tr>
+            <td>${row.hospital_id}</td>
+            <td>${row.bed_unit}</td>
+            <td>${row.occupied}</td>
+            <td>${availableBeds}</td>
+            <td>${row.overflow || 0}</td>
+            <td>${toPercent(row.occupancy_pct)}</td>
+          </tr>`;
+        }).join("");
+
+        const waitBody = document.getElementById("waitBody");
+        waitBody.innerHTML = waiting.length
+          ? waiting.slice(0, 10).map((row) => `<tr>
+              <td>${row.patient_id}</td>
+              <td>${row.hospital_id}</td>
+              <td>${row.bed_unit}</td>
+              <td>${fmtDate(row.ed_arrival_time)}</td>
+            </tr>`).join("")
+          : `<tr><td colspan="4">No patients currently waiting over 4 hours.</td></tr>`;
+
+        slider.value = String(currentProgress());
+        setTimeLabel();
+        statusText.textContent = "live";
+        writeSharedReplayCursor();
+      } catch (error) {
+        console.error(error);
+        statusText.textContent = "retrying";
+      } finally {
+        state.inFlight = false;
+      }
+    }
+
+    function tick() {
+      if (!state.playing || !state.current) {
+        return;
+      }
+      const minutes = state.tickMinutes * state.speed;
+      state.current = new Date(state.current.getTime() + minutes * 60 * 1000);
+      if (state.current > state.end) {
+        state.current = new Date(state.start);
+      }
+      writeSharedReplayCursor();
+      loadAtCurrentTime().catch(console.error);
+    }
+
+    playBtn.addEventListener("click", () => {
+      state.playing = !state.playing;
+      playBtn.textContent = state.playing ? "Pause" : "Play";
+    });
+
+    speedInput.addEventListener("change", () => {
+      state.speed = Number(speedInput.value);
+    });
+
+    slider.addEventListener("input", () => {
+      const value = Number(slider.value);
+      state.current = progressToTime(value);
+      loadAtCurrentTime().catch(console.error);
+    });
+
+    async function boot() {
+      statusText.textContent = "loading time range";
+      const range = await fetchJSON("/replay/time-range");
+      state.start = parseServerDate(range.start);
+      state.end = parseServerDate(range.end);
+      if (!state.start || !state.end) {
+        throw new Error("invalid replay range");
+      }
+      state.current = new Date(state.start);
+      const shared = readSharedReplayCursor();
+      if (shared?.current) {
+        const sharedTime = parseServerDate(shared.current);
+        if (sharedTime && sharedTime >= state.start && sharedTime <= state.end) {
+          state.current = sharedTime;
+        }
+      }
+      setTimeLabel();
+
+      statusText.textContent = "loading surge data";
+      await loadSurgeData();
+
+      statusText.textContent = "loading replay snapshot";
+      await loadAtCurrentTime();
+      setInterval(tick, 1400);
+    }
+
+    boot().catch((error) => {
+      console.error(error);
+      statusText.textContent = "failed to load";
+      timeLabel.textContent = "failed";
+    });
+  </script>
+</body>
+</html>

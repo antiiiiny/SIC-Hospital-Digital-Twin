@@ -1,0 +1,1 @@
+"""Hospital twin package."""
