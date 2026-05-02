@@ -11,10 +11,30 @@ Core capabilities:
 
 ## Run
 
-Start the API server from the project root:
+Install dependencies first:
 
 ```powershell
-& 'c:/Users/HP/Documents/Antony/Hospital/.venv/Scripts/python.exe' -m uvicorn hospital_twin.main:app --app-dir c:/Users/HP/Documents/Antony/Hospital/src --host 127.0.0.1 --port 8000 --reload
+python -m pip install -r requirements.txt
+```
+
+From the project root, start the API server:
+
+```powershell
+python -m uvicorn hospital_twin.main:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+Or run the local launcher script directly:
+
+```powershell
+python scripts/run_app.py
+```
+
+Or install the package and use the created launcher script on Windows:
+
+```powershell
+python -m pip install .
+# This installs a Windows launcher such as Scripts\hospital-twin.exe
+hospital-twin
 ```
 
 Open these URLs:
@@ -22,10 +42,15 @@ Open these URLs:
 - `http://127.0.0.1:8000/twin3d` for the interactive 3D ICU floor twin
 - `http://127.0.0.1:8000/docs` for API exploration
 
+The twin now simulates one ventilator and one infusion pump with room sensors for temperature, humidity, and CO₂.
+
+Event-driven rule:
+- If a ventilator moves from the ICU to the general ward without authorization AND ICU CO₂ > 800 ppm, a supervisor alert is triggered in the 3D view.
+
 Part F IoT Pub/Sub demo script:
 
 ```powershell
-& 'c:/Users/HP/Documents/Antony/Hospital/.venv/Scripts/python.exe' c:/Users/HP/Documents/Antony/Hospital/scripts/iot_pubsub_demo.py
+python scripts/iot_pubsub_demo.py
 ```
 
 Transfer trigger protocol document:
